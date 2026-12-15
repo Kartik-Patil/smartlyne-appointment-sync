@@ -1,0 +1,31 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "schedules": {
+    "smartlyne-hourly-mail-scan": {
+      "schedule": "0 * * * *",
+      "function": "api/scheduled-scan.ts",
+      "timezone": "Asia/Kolkata"
+    }
+  },
+  "functions": {
+    "api/scheduled-scan.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ],
+      "maxDuration": 60
+    },
+    "api/**/*.ts": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
