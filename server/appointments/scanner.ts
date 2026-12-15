@@ -387,7 +387,7 @@ async function processMessage(
 export async function runAppointmentScan(source: ScanSource, deps: ScannerDeps = {}) {
   const sql = deps.sql || defaultSql;
   const getGoogleClients = deps.getGoogleClients || defaultGetGoogleClients;
-  const sourceSender = deps.sourceSenderEmail || process.env.GOOGLE_ACCOUNT_EMAIL || "kusetech@gmail.com";
+  const sourceSender = deps.sourceSenderEmail || process.env.SOURCE_SENDER_EMAIL || "kusetech@gmail.com";
   const notificationRecipient = deps.notificationRecipient || process.env.COMPANY_NOTIFICATION_EMAIL || "kusetech@gmail.com";
   const setAuthStatus = deps.setAuthStatus || setGoogleAuthStatus;
 
