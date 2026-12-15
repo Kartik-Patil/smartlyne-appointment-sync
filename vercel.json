@@ -5,7 +5,7 @@
   "schedules": {
     "smartlyne-hourly-mail-scan": {
       "schedule": "0 * * * *",
-      "function": "api/scheduled-scan.ts",
+      "function": "api/scheduled-scan",
       "timezone": "Asia/Kolkata"
     }
   },
@@ -16,9 +16,6 @@
           "type": "schedule/v1beta"
         }
       ],
-      "maxDuration": 60
-    },
-    "api/**/*.ts": {
       "maxDuration": 60
     }
   },
