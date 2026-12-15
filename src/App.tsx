@@ -15,6 +15,10 @@ type FailedEmail = {
   id: number; gmail_message_id: string; sender: string | null;
   subject: string | null; received_at: string | null; status: string; error_message: string | null;
 };
+type CalendarEvent = {
+  id: string; summary: string; start: string | null; end: string | null;
+  isAllDay: boolean; location: string | null; meetingLink: string | null; busy: boolean;
+};
 type Appointment = {
   id: number; client_name: string; company_name: string | null;
   client_email: string | null; client_phone: string | null; appointment_type: string;
@@ -77,6 +81,7 @@ export default function App() {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [failedEmails, setFailedEmails] = useState<FailedEmail[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [runs, setRuns] = useState<any[]>([]);
   const [tab, setTab] = useState("overview");
   const [loading, setLoading] = useState(false);
@@ -94,10 +99,10 @@ export default function App() {
     try {
       const [d, a, r] = await Promise.all([
         api<Dashboard>("/api/dashboard"),
-        api<{ appointments: Appointment[]; failedEmails?: FailedEmail[] }>("/api/appointments"),
+        api<{ appointments: Appointment[]; failedEmails?: FailedEmail[]; calendarEvents?: CalendarEvent[] }>("/api/appointments"),
         api<{ runs: any[] }>("/api/runs")
       ]);
-      setDashboard(d); setAppointments(a.appointments); setFailedEmails(a.failedEmails || []); setRuns(r.runs);
+      setDashboard(d); setAppointments(a.appointments); setFailedEmails(a.failedEmails || []); setCalendarEvents(a.calendarEvents || []); setRuns(r.runs);
     } catch (err: any) { setError(err.message); }
     finally { setLoading(false); }
   }
@@ -181,7 +186,19 @@ export default function App() {
       </>}
 
       {tab === "appointments" && <>
-        <section className="panel"><div className="panel-heading"><div><h3>Appointments</h3><p className="muted">Latest 100 processed appointment messages</p></div></div><AppointmentTable rows={appointments}/></section>
+        <section className="panel"><div className="panel-heading"><div><h3>Synced email appointments</h3><p className="muted">Latest 100 processed appointment messages</p></div></div><AppointmentTable rows={appointments}/></section>
+        <section className="panel">
+          <div className="panel-heading"><div><h3>Google Calendar events</h3><p className="muted">Existing primary calendar events (last 7 days to next 60 days)</p></div></div>
+          <div className="table-wrap"><table><thead><tr><th>Event</th><th>Start (IST)</th><th>End (IST)</th><th>Availability</th></tr></thead><tbody>
+            {calendarEvents.map(ev => <tr key={ev.id}>
+              <td><strong>{ev.summary}</strong><small>{ev.meetingLink || ev.location || "Primary calendar"}</small></td>
+              <td>{ev.isAllDay ? `${ev.start} (All day)` : formatDate(ev.start)}</td>
+              <td>{ev.isAllDay ? `${ev.end}` : formatDate(ev.end)}</td>
+              <td><span className={`tag ${ev.busy ? "tag-amber" : "tag-blue"}`}>{ev.busy ? "Busy" : "Free"}</span></td>
+            </tr>)}
+            {!calendarEvents.length && <EmptyRow text="No existing Google Calendar events found in this window." cols={4}/>}
+          </tbody></table></div>
+        </section>
         {failedEmails.length > 0 && <section className="panel">
           <div className="panel-heading"><div><h3>Needs review / failed emails</h3><p className="muted">Messages that could not be parsed or scheduled</p></div></div>
           <div className="table-wrap"><table><thead><tr><th>Subject</th><th>Received (IST)</th><th>Error</th></tr></thead><tbody>
