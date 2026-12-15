@@ -3,10 +3,112 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 
 const COOKIE_NAME = "slas_session";
 const OAUTH_COOKIE = "slas_oauth_state";
+const memoryRateLimits = new Map<string, { count: number; expiresAt: number }>();
 
-function cookieOptions(maxAge: number) {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+export function applySecurityHeaders(res: VercelResponse) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Cache-Control", "no-store");
+}
+
+export function getClientIp(req: VercelRequest): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+  if (raw) return raw.split(",")[0].trim();
+  return req.socket?.remoteAddress || "unknown";
+}
+
+export function verifyCsrfOrigin(req: VercelRequest): boolean {
+  const originHeader = req.headers.origin;
+  const refererHeader = req.headers.referer;
+  const candidate = originHeader || (refererHeader ? (() => {
+    try {
+      return new URL(refererHeader).origin;
+    } catch {
+      return "invalid";
+    }
+  })() : "");
+
+  if (!candidate) {
+    const secFetchSite = req.headers["sec-fetch-site"];
+    return !secFetchSite || secFetchSite === "same-origin" || secFetchSite === "same-site" || secFetchSite === "none";
+  }
+  if (candidate === "invalid") return false;
+
+  const allowedOrigins = new Set<string>();
+  if (process.env.APP_URL) {
+    try {
+      allowedOrigins.add(new URL(process.env.APP_URL).origin);
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+  const host = req.headers["x-forwarded-host"] || req.headers.host;
+  const hostValue = Array.isArray(host) ? host[0] : host;
+  if (hostValue) {
+    allowedOrigins.add(`https://${hostValue}`);
+    allowedOrigins.add(`http://${hostValue}`);
+  }
+  return allowedOrigins.has(candidate);
+}
+
+export function requireCsrf(req: VercelRequest, res: VercelResponse): boolean {
+  if (verifyCsrfOrigin(req)) return true;
+  res.status(403).json({ error: "Cross-site request blocked" });
+  return false;
+}
+
+export async function consumeRateLimit(
+  key: string,
+  maxAttempts: number,
+  windowMs: number,
+  sqlClient?: any
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  const now = Date.now();
+  if (sqlClient) {
+    try {
+      const windowSeconds = Math.max(1, Math.ceil(windowMs / 1000));
+      const rows = await sqlClient`
+        INSERT INTO rate_limits (key, count, window_expires_at)
+        VALUES (${key}, 1, NOW() + (${windowSeconds} * INTERVAL '1 second'))
+        ON CONFLICT (key) DO UPDATE SET
+          count = CASE
+            WHEN rate_limits.window_expires_at < NOW() THEN 1
+            ELSE rate_limits.count + 1
+          END,
+          window_expires_at = CASE
+            WHEN rate_limits.window_expires_at < NOW() THEN NOW() + (${windowSeconds} * INTERVAL '1 second')
+            ELSE rate_limits.window_expires_at
+          END
+        RETURNING count, EXTRACT(EPOCH FROM (window_expires_at - NOW()))::int AS remaining_seconds
+      `;
+      const row = rows[0];
+      if (row) {
+        return {
+          allowed: Number(row.count) <= maxAttempts,
+          retryAfterSeconds: Math.max(1, Number(row.remaining_seconds || windowSeconds))
+        };
+      }
+    } catch {
+      // Fall back to in-memory limiter if rate_limits table is unavailable.
+    }
+  }
+
+  const existing = memoryRateLimits.get(key);
+  if (!existing || existing.expiresAt <= now) {
+    memoryRateLimits.set(key, { count: 1, expiresAt: now + windowMs });
+    return { allowed: true, retryAfterSeconds: Math.ceil(windowMs / 1000) };
+  }
+  existing.count += 1;
+  return {
+    allowed: existing.count <= maxAttempts,
+    retryAfterSeconds: Math.max(1, Math.ceil((existing.expiresAt - now) / 1000))
+  };
+}
+
+export function resetMemoryRateLimits() {
+  memoryRateLimits.clear();
 }
 
 export function setCookie(res: VercelResponse, name: string, value: string, maxAge: number) {

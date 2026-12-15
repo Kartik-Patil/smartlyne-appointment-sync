@@ -8,7 +8,12 @@ type Dashboard = {
   counts: { scheduled: number; conflicts: number; failed: number; upcoming: number };
   lastRun: any;
   account: { email: string } | null;
+  authError: string | null;
   lastScanAt: string | null;
+};
+type FailedEmail = {
+  id: number; gmail_message_id: string; sender: string | null;
+  subject: string | null; received_at: string | null; status: string; error_message: string | null;
 };
 type Appointment = {
   id: number; client_name: string; company_name: string | null;
@@ -71,6 +76,7 @@ export default function App() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [failedEmails, setFailedEmails] = useState<FailedEmail[]>([]);
   const [runs, setRuns] = useState<any[]>([]);
   const [tab, setTab] = useState("overview");
   const [loading, setLoading] = useState(false);
@@ -87,10 +93,11 @@ export default function App() {
     setLoading(true); setError("");
     try {
       const [d, a, r] = await Promise.all([
-        api<Dashboard>("/api/dashboard"), api<{ appointments: Appointment[] }>("/api/appointments"),
+        api<Dashboard>("/api/dashboard"),
+        api<{ appointments: Appointment[]; failedEmails?: FailedEmail[] }>("/api/appointments"),
         api<{ runs: any[] }>("/api/runs")
       ]);
-      setDashboard(d); setAppointments(a.appointments); setRuns(r.runs);
+      setDashboard(d); setAppointments(a.appointments); setFailedEmails(a.failedEmails || []); setRuns(r.runs);
     } catch (err: any) { setError(err.message); }
     finally { setLoading(false); }
   }
@@ -142,6 +149,7 @@ export default function App() {
       </header>
 
       {error && <div className="alert danger"><TriangleAlert size={17}/>{error}</div>}
+      {dashboard?.authError && <div className="alert danger"><TriangleAlert size={17}/><span>{dashboard.authError}</span></div>}
       {scanMessage && <div className="alert success"><CheckCircle2 size={17}/>{scanMessage}</div>}
 
       {tab === "overview" && <>
@@ -172,7 +180,19 @@ export default function App() {
         </section>
       </>}
 
-      {tab === "appointments" && <section className="panel"><div className="panel-heading"><div><h3>Appointments</h3><p className="muted">Latest 100 processed appointment messages</p></div></div><AppointmentTable rows={appointments}/></section>}
+      {tab === "appointments" && <>
+        <section className="panel"><div className="panel-heading"><div><h3>Appointments</h3><p className="muted">Latest 100 processed appointment messages</p></div></div><AppointmentTable rows={appointments}/></section>
+        {failedEmails.length > 0 && <section className="panel">
+          <div className="panel-heading"><div><h3>Needs review / failed emails</h3><p className="muted">Messages that could not be parsed or scheduled</p></div></div>
+          <div className="table-wrap"><table><thead><tr><th>Subject</th><th>Received (IST)</th><th>Error</th></tr></thead><tbody>
+            {failedEmails.map(item => <tr key={item.id}>
+              <td><strong>{item.subject || "(No subject)"}</strong><small>{item.sender || "Unknown sender"}</small></td>
+              <td>{formatDate(item.received_at)}</td>
+              <td><StatusTag status={item.status}/><small className="conflict-hint">{item.error_message || "Processing failed"}</small></td>
+            </tr>)}
+          </tbody></table></div>
+        </section>}
+      </>}
       {tab === "history" && <section className="panel"><div className="panel-heading"><div><h3>Scan history</h3><p className="muted">Scheduled and manual processing runs</p></div></div>
         <div className="table-wrap"><table><thead><tr><th>Started</th><th>Trigger</th><th>Status</th><th>Emails</th><th>Events</th><th>Conflicts</th><th>Errors</th></tr></thead><tbody>
           {runs.map(run => <tr key={run.id}><td>{formatDate(run.started_at)}</td><td>{run.trigger_source}</td><td><StatusTag status={run.status}/></td><td>{run.messages_found}</td><td>{run.appointments_created}</td><td>{run.conflicts_found}</td><td>{run.errors}</td></tr>)}

@@ -40,6 +40,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       INSERT INTO system_settings (key, value) VALUES ('scan_started_at', to_jsonb(NOW()))
       ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()
     `;
+    await sql`
+      INSERT INTO system_settings (key, value) VALUES ('google_auth_error', 'null'::jsonb)
+      ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()
+    `;
     return res.redirect(`${process.env.APP_URL || ""}/?connected=1`);
   } catch (error: any) {
     console.error("Google OAuth callback failed", error);
